@@ -104,12 +104,13 @@ async function callLLM(messages: Message[]): Promise<string> {
   });
   if (!resp.ok) throw new Error(`LLM HTTP ${resp.status}: ${await resp.text()}`);
 
-  const json: any = await resp.json();
+  const json: Record<string, unknown> = await resp.json();
   // TODO: 按 MiniMax M3 实际响应字段调整。下面的链按"最常见的几种命名"依次尝试。
+  const j = json as Record<string, any>;
   return (
-    json?.choices?.[0]?.message?.content ??
-    json?.reply ??
-    json?.content ??
+    j?.choices?.[0]?.message?.content ??
+    j?.reply ??
+    j?.content ??
     (() => { throw new Error('未识别的响应结构: ' + JSON.stringify(json).slice(0, 200)); })()
   );
 }
@@ -169,7 +170,11 @@ async function agentLoop(task: string): Promise<string> {
     observe(messages, observation);
   }
 
-  throw new Error(`exceeded MAX_TURNS=${MAX_TURNS}; aborting`);
+  // MAX_TURNS exhausted without a finish. Return the most recent assistant reply
+  // as a graceful final answer per spec §8.
+  const last = messages[messages.length - 1];
+  console.log(`[driver] MAX_TURNS=${MAX_TURNS} reached; returning last assistant reply`);
+  return last.content;
 }
 
 // ============== LOGGING ========================
