@@ -16,6 +16,8 @@ cp .env.example .env
 npm start
 ```
 
+> Note: `agent-loop.ts` does `import 'dotenv/config'` on line 6 to load `.env` into `process.env`. Unlike Next.js / Vite, **`tsx` does not auto-load `.env`** — without this import you'd get `missing env var` errors even with `.env` filled.
+
 You'll see:
 
 ```
