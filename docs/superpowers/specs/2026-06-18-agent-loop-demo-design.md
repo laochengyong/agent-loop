@@ -1,0 +1,322 @@
+# Agent Loop Demo — Design Spec
+
+**Date:** 2026-06-18
+**Status:** Draft (awaiting user review)
+**Location:** `ai/agent-loop/`
+**Goal:** 一个单文件 TypeScript 程序(~150 行),演示 REACT agent loop(Think → Act → Observe),带唯一一个工具:Bash。目的:理解 agent loop 的内部原理。
+
+---
+
+## 1. Non-Goals(YAGNI)
+
+明确**不**做的事,避免范围蔓延:
+
+- 不引入 OpenAI SDK / Anthropic SDK —— 裸 `fetch`
+- 不使用原生 function-calling / tool_use —— 用 REACT 文本提示
+- 不做流式输出、不做重试、不做并发、不做上下文压缩
+- 不做单元测试 —— 手工冒烟即可
+- 工具只有 Bash,不做 Read/Write/Edit/Glob 等
+
+---
+
+## 2. Stack
+
+- **语言/运行时:** TypeScript + Node.js >= 20(使用内置 `fetch` 和 `readline/promises`)
+- **HTTP:** 裸 `fetch`,直接调用 MiniMax M3 API
+- **Bash:** `child_process.exec`
+- **REPL:** `node:readline/promises`
+
+无运行时依赖,只有 `typescript` / `@types/node` 是 devDependency。
+
+---
+
+## 3. 架构
+
+### 3.1 三个顶层函数(词汇对齐 REACT)
+
+代码里只出现 3 个语义函数,函数名直接读出 REACT 三阶段:
+
+```typescript
+// ============================================================
+//  THINK  把当前 messages 送给模型,得到回复,解析出动作
+// ============================================================
+async function think(messages: Message[]): Promise<{ reply: string; action: ParsedAction }> {
+  const reply = await callLLM(messages);
+  const action = parseReply(reply);
+  return { reply, action };
+}
+
+// ============================================================
+//  ACT  执行模型选定的动作(目前只支持 bash 和 finish)
+// ============================================================
+async function act(action: ParsedAction): Promise<string> {
+  if (action.kind === 'finish') return action.payload;
+  const result = await execBash(action.payload);
+  return formatObservation(result);   // "stdout=... stderr=... exitCode=N"
+}
+
+// ============================================================
+//  OBSERVE  把动作结果作为 user 消息塞回 messages(REACT 论文做法)
+// ============================================================
+function observe(messages: Message[], observation: string): void {
+  messages.push({ role: 'user', content: observation });
+}
+```
+
+### 3.2 主循环(读起来像一段话)
+
+`think / act / observe` 三个函数本身**只做事不打印**;日志集中在 `agentLoop` 顶层,确保每阶段一块、不混线。
+
+```typescript
+async function agentLoop(task: string): Promise<string> {
+  const messages: Message[] = [
+    { role: 'system', content: REACT_SYSTEM_PROMPT },
+    { role: 'user',   content: task },
+  ];
+
+  let turn = 0;
+  while (true) {
+    turn++;
+    console.log(`\n─── [TURN ${turn}] ─────────────────────────────────`);
+
+    // ── THINK ──
+    const { reply, action } = await think(messages);
+    messages.push({ role: 'assistant', content: reply });
+    logBlock('THINK', { msgLen: `${messages.length - 1} → ${messages.length}`, reply, parsed: action });
+
+    // ── ACT ──
+    if (action.kind === 'finish') {
+      console.log('[ACT]     finish → 返回最终答案');
+      return action.payload;
+    }
+    console.log(`[ACT]     running: ${action.payload}`);
+    const observation = await act(action);
+
+    // ── OBSERVE ──
+    logBlock('OBSERVE', { msgLen: `${messages.length} → ${messages.length + 1}`, observation });
+    observe(messages, observation);
+  }
+}
+```
+
+---
+
+## 4. REACT 提示与解析
+
+### 4.1 System prompt(写死在代码里)
+
+```
+你是一个 agent。用以下循环解决用户的问题:
+1. Thought: 思考下一步该做什么
+2. Action: 选择动作 —— 只能是 `bash` 或 `finish`
+3. Action Input: bash 命令 / 最终答案
+
+严格按格式输出(每行一个字段):
+Thought: <reasoning>
+Action: <bash|finish>
+Action Input: <command | final answer>
+
+每次执行 bash 后,你会收到一条 Observation:
+Observation: stdout=<...> stderr=<...> exitCode=<N>
+
+继续直到可以 finish。
+```
+
+### 4.2 解析器
+
+- 正则提取 `Thought: ... Action: ... Action Input: ...`
+- 解析失败 → fallback:整段 reply 当作 `finish` 的最终答案返回
+
+### 4.3 ParsedAction 类型
+
+```typescript
+type ParsedAction =
+  | { kind: 'bash';   payload: string }
+  | { kind: 'finish'; payload: string };
+```
+
+---
+
+## 5. MiniMax HTTP 调用
+
+`callLLM` 是一个独立函数,所有 fetch 细节都集中在这里:
+
+```typescript
+async function callLLM(messages: Message[]): Promise<string> {
+  const url     = process.env.MINIMAX_API_URL!;
+  const apiKey  = process.env.MINIMAX_API_KEY!;
+  const model   = process.env.MINIMAX_MODEL ?? 'MiniMax-M3';
+
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type':  'application/json',
+    },
+    body: JSON.stringify({
+      // ⚠️ 待用户确认:以下字段名按 MiniMax M3 实际 API 调整
+      model,
+      messages,
+      max_tokens: 2048,
+      temperature: 0.2,
+    }),
+  });
+  if (!resp.ok) throw new Error(`LLM HTTP ${resp.status}: ${await resp.text()}`);
+
+  const json = await resp.json();
+  // ⚠️ 待用户确认:响应中 assistant 文本的字段路径
+  return json.choices?.[0]?.message?.content
+      ?? json.reply          // 备选:有些接口用 reply
+      ?? json.content        // 备选:有些接口直接返回 content
+      ?? (() => { throw new Error('未识别的响应结构:' + JSON.stringify(json).slice(0, 200)); })();
+}
+```
+
+**说明:** 我不掌握 MiniMax M3 API 的精确请求/响应字段,所以这里写了"猜测 + 三个常见备选 + 显式错误"的策略。用户在实施时,把 `⚠️` 标记的两处按实际文档替换即可。其他所有逻辑(think/act/observe/loop/repl)都不需要改。
+
+---
+
+## 6. Bash 执行
+
+```typescript
+import { exec } from 'node:child_process';
+import { promisify } from 'node:util';
+const execAsync = promisify(exec);
+
+async function execBash(cmd: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  try {
+    const { stdout, stderr } = await execAsync(cmd, { timeout: 30_000, maxBuffer: 1024 * 1024 });
+    return { stdout, stderr, exitCode: 0 };
+  } catch (err: any) {
+    // exec 在命令返回非 0 时会抛,但 stdout/stderr 仍可读
+    return { stdout: err.stdout ?? '', stderr: err.stderr ?? String(err.message), exitCode: err.code ?? 1 };
+  }
+}
+
+function formatObservation(r: { stdout: string; stderr: string; exitCode: number }): string {
+  return `Observation: stdout=${JSON.stringify(r.stdout)} stderr=${JSON.stringify(r.stderr)} exitCode=${r.exitCode}`;
+}
+```
+
+---
+
+## 7. REPL 输出格式(横幅分隔版,已与用户确认)
+
+每个 turn 一段,每个 phase 一块,长内容整体缩进在该块下,块与块之间用空行隔开。turn 数和 `msgLen` 让 loop 进度肉眼可见。
+
+```
+you> 列出当前目录所有 ts 文件
+
+─── [TURN 1] ─────────────────────────────────
+[THINK]   msgLen 2 → 3
+  reply:
+    Thought: 用户想知道当前目录的 .ts 文件
+    Action:   bash
+    Action Input: ls *.ts
+  parsed: action=bash  cmd="ls *.ts"
+
+[ACT]     running: ls *.ts
+
+[OBSERVE] msgLen 3 → 4
+  stdout: "agent-loop.ts\n"
+  stderr: ""
+  exit:   0
+
+─── [TURN 2] ─────────────────────────────────
+[THINK]   msgLen 4 → 5
+  reply:
+    Thought: 找到了 agent-loop.ts,可以回答了
+    Action:   finish
+    Action Input: 当前目录有 1 个 ts 文件:agent-loop.ts
+  parsed: action=finish
+
+[ACT]     finish → 返回最终答案
+
+最终答案: 当前目录有 1 个 ts 文件:agent-loop.ts
+
+you>
+```
+
+辅助渲染函数(用于把对象转成"banner + 缩进多行内容"的版式):
+
+```typescript
+function logBlock(phase: 'THINK' | 'OBSERVE', data: object) {
+  const banner = `[${phase}]`.padEnd(10);
+  const body   = JSON.stringify(data, null, 2).split('\n').join('\n  ');
+  console.log(banner + body);
+}
+```
+
+([ACT] 用 `console.log('[ACT]     ...')` 单行即可,因为它只有"running: cmd"或"finish → ..."两种简短情况。)
+
+---
+
+## 8. 错误处理(3 处)
+
+| 失败点 | 策略 |
+|--------|------|
+| `callLLM` 网络/HTTP 错误 | 抛出 + 在 REPL 层 try/catch,打印错误,把错误消息作为最终答案返回 |
+| `execBash` 找不到命令 / 超时 | 已被 `execAsync` 捕获成 `{stdout, stderr, exitCode}`,走 Observation 正常路径 |
+| `parseReply` 模型没按格式输出 | fallback:整段 reply 当作 `finish` 答案返回,模型总能"脱身" |
+
+外加一个**安全保险**:`MAX_TURNS` 环境变量,默认 20,超过就强制终止并返回最近一次 reply。防止模型死循环。
+
+---
+
+## 9. 冒烟测试(手工,不是单元测试)
+
+在 REPL 里依次输入,验证 loop 行为:
+
+| 输入任务 | 期望 turn 数 | 验证点 |
+|----------|--------------|--------|
+| `pwd` | 1 | 直接 finish,不调 bash |
+| `ls -la` 然后 `总结一下` | 2 | bash 一次 + finish |
+| `cat /不存在的文件` | 1+ | bash 拿到 stderr,模型决定 retry 或 finish |
+| `echo 1+1 等于几?` | 1 | 纯对话,直接 finish |
+
+---
+
+## 10. 项目结构
+
+```
+agent-loop/
+├── agent-loop.ts            # 全部代码,~150 行
+├── package.json             # 只有 devDeps: typescript / @types/node
+├── tsconfig.json            # strict, target ES2022, NodeNext
+├── .env.example             # MINIMAX_API_KEY / MINIMAX_API_URL / MINIMAX_MODEL / MAX_TURNS
+└── README.md                # 跑起来步骤 + 冒烟测试清单
+```
+
+无构建步骤:直接 `node --import tsx agent-loop.ts`(用 `tsx` 跑 TS,避免编译步骤)。`tsx` 作为 devDep。
+
+---
+
+## 11. Open Items(实施时确认)
+
+1. **MiniMax M3 API 精确请求/响应字段** —— 见 §5 的 `⚠️` 标记,用户按实际文档替换两处即可
+2. **`MAX_TURNS` 默认值** —— 默认 20,用户可调
+3. **是否要 `--task <text>` 非交互模式** —— 当前设计**不做**,坚持最简单 REPL
+
+---
+
+## 12. 学习产出(读这份代码后应该理解的)
+
+1. agent 的全部状态就是 `messages: Message[]` 这个数组
+2. 每次 loop 迭代 = 一次模型调用 + 一次工具执行
+3. REACT-style loop 用文本解析,不用原生 function calling
+4. Observation 作为 user 消息塞回,这是 vanilla REACT 的核心机制
+5. 主循环的 3 个函数名(`think` / `act` / `observe`)和教科书上的三阶段一一对应
+
+---
+
+## 13. 已确认的关键决策(与用户对齐过)
+
+| 维度 | 决策 |
+|------|------|
+| 语言 | TypeScript / Node.js |
+| 模型 | 真实 MiniMax M3 API(裸 HTTP,**不**走 OpenAI 兼容层) |
+| 循环范式 | REACT 文本提示(think → act → observe) |
+| 入口 | REPL 交互式 |
+| Bash 实现 | 原生 `child_process.exec` |
+| 日志可见性 | 详细,每阶段一块(横幅分隔版) |
+| 文件组织 | 单文件 `agent-loop.ts` |
