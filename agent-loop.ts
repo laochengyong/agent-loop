@@ -64,12 +64,24 @@ export function parseReply(reply: string): ParsedAction {
 
 // ============== BASH ===========================
 
-async function execBash(cmd: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-  // STUB — replaced in Task 4
-  return { stdout: '', stderr: 'execBash not implemented', exitCode: 1 };
+export async function execBash(cmd: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  try {
+    const { stdout, stderr } = await execAsync(cmd, {
+      timeout: 30_000,
+      maxBuffer: 1024 * 1024,
+    });
+    return { stdout, stderr, exitCode: 0 };
+  } catch (err: any) {
+    // exec rejects on non-zero exit but stdout/stderr are still populated
+    return {
+      stdout: err.stdout ?? '',
+      stderr: err.stderr ?? String(err.message ?? err),
+      exitCode: typeof err.code === 'number' ? err.code : 1,
+    };
+  }
 }
 
-function formatObservation(r: { stdout: string; stderr: string; exitCode: number }): string {
+export function formatObservation(r: { stdout: string; stderr: string; exitCode: number }): string {
   return `Observation: stdout=${JSON.stringify(r.stdout)} stderr=${JSON.stringify(r.stderr)} exitCode=${r.exitCode}`;
 }
 
