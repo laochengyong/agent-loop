@@ -1,0 +1,15 @@
+{
+  "name": "agent-loop-demo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal REACT agent loop with Bash tool, for learning agent loop internals.",
+  "scripts": {
+    "start": "tsx agent-loop.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.4.0"
+  }
+}
