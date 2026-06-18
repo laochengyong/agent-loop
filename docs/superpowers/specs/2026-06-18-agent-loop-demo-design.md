@@ -297,7 +297,7 @@ agent-loop/
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx agent-loop.ts"
+    "start": "tsx agent-loop.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -334,7 +334,7 @@ cp .env.example .env
 # 编辑 .env,填入 MINIMAX_API_KEY(其他可用默认值)
 
 # 4. 启动 REPL
-npm run dev    # = tsx agent-loop.ts
+npm start      # = tsx agent-loop.ts
 ```
 
 > 注:用 `npm`,不用 pnpm/yarn。`package-lock.json` 由 npm 生成,提交进 git。
