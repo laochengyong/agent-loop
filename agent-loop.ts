@@ -183,8 +183,31 @@ function logBlock(phase: 'THINK' | 'OBSERVE', data: object): void {
 // ============== DRIVER =========================
 
 async function runRepl(): Promise<void> {
-  // STUB — replaced in Task 8
-  console.log('runRepl not implemented');
+  console.log('agent-loop REPL — type a task, Ctrl+C to exit');
+
+  const rl = readline.createInterface({
+    input:  process.stdin,
+    output: process.stdout,
+  });
+
+  const askAndRun = (): void => {
+    rl.question('you> ', async (raw) => {
+      const task = raw.trim();
+
+      if (task) {
+        try {
+          const answer = await agentLoop(task);
+          console.log(`\n最终答案: ${answer}\n`);
+        } catch (err: any) {
+          console.error(`[driver] error: ${err?.message ?? err}`);
+        }
+      }
+
+      askAndRun();
+    });
+  };
+
+  askAndRun();
 }
 
 runRepl().catch((err) => {
