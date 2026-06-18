@@ -41,9 +41,25 @@ const MAX_TURNS = Number(process.env.MAX_TURNS ?? '20');
 
 // ============== PARSER =========================
 
-function parseReply(reply: string): ParsedAction {
-  // STUB — replaced in Task 3
-  return { kind: 'finish', payload: reply };
+export function parseReply(reply: string): ParsedAction {
+  const thoughtMatch = reply.match(/^Thought:\s*([\s\S]*?)\s*$/m);
+  const actionMatch  = reply.match(/^Action:\s*(\w+)\s*$/m);
+  const inputMatch   = reply.match(/^Action Input:\s*([\s\S]+?)$/m);
+
+  if (!actionMatch || !inputMatch) {
+    // Fallback: model didn't follow format. Treat whole reply as the final answer.
+    return { kind: 'finish', payload: reply.trim() };
+  }
+
+  const action = actionMatch[1].toLowerCase().trim();
+  const payload = inputMatch[1].trim();
+
+  if (action === 'bash' || action === 'finish') {
+    return { kind: action, payload };
+  }
+
+  // Unknown action → fallback to finish with the raw reply
+  return { kind: 'finish', payload: reply.trim() };
 }
 
 // ============== BASH ===========================
