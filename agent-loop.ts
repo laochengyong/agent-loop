@@ -141,8 +141,35 @@ function observe(messages: Message[], observation: string): void {
 // ============== AGENT LOOP =====================
 
 async function agentLoop(task: string): Promise<string> {
-  // STUB — replaced in Task 7
-  throw new Error('agentLoop not implemented');
+  const messages: Message[] = [
+    { role: 'system', content: REACT_SYSTEM_PROMPT },
+    { role: 'user',   content: task },
+  ];
+
+  let turn = 0;
+  while (turn < MAX_TURNS) {
+    turn++;
+    console.log(`\n─── [TURN ${turn}] ─────────────────────────────────`);
+
+    // ── THINK ──
+    const { reply, action } = await think(messages);
+    messages.push({ role: 'assistant', content: reply });
+    logBlock('THINK', { msgLen: `${messages.length - 1} → ${messages.length}`, reply, parsed: action });
+
+    // ── ACT ──
+    if (action.kind === 'finish') {
+      console.log('[ACT]     finish → 返回最终答案');
+      return action.payload;
+    }
+    console.log(`[ACT]     running: ${action.payload}`);
+    const observation = await act(action);
+
+    // ── OBSERVE ──
+    logBlock('OBSERVE', { msgLen: `${messages.length} → ${messages.length + 1}`, observation });
+    observe(messages, observation);
+  }
+
+  throw new Error(`exceeded MAX_TURNS=${MAX_TURNS}; aborting`);
 }
 
 // ============== LOGGING ========================
