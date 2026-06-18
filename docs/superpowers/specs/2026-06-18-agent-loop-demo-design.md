@@ -327,15 +327,17 @@ MAX_TURNS=20
 cd ai/agent-loop
 
 # 2. 安装 devDeps(只有 tsx / typescript / @types/node,几十 KB)
-pnpm install   # 或 npm install / yarn
+npm install
 
 # 3. 配置环境变量
 cp .env.example .env
 # 编辑 .env,填入 MINIMAX_API_KEY(其他可用默认值)
 
 # 4. 启动 REPL
-pnpm dev       # = tsx agent-loop.ts
+npm run dev    # = tsx agent-loop.ts
 ```
+
+> 注:用 `npm`,不用 pnpm/yarn。`package-lock.json` 由 npm 生成,提交进 git。
 
 ### 11.2 REPL 使用
 
