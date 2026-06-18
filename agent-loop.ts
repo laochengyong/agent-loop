@@ -3,6 +3,9 @@
 //  See docs/superpowers/specs/2026-06-18-agent-loop-demo-design.md
 // ============================================================
 
+// Load .env into process.env. tsx does NOT do this automatically.
+import 'dotenv/config';
+
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as readline from 'node:readline';
