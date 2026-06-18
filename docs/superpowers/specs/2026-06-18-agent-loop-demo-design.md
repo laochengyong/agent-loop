@@ -281,17 +281,112 @@ function logBlock(phase: 'THINK' | 'OBSERVE', data: object) {
 ```
 agent-loop/
 ├── agent-loop.ts            # 全部代码,~150 行
-├── package.json             # 只有 devDeps: typescript / @types/node
+├── package.json             # 只有 devDeps: typescript / tsx / @types/node
 ├── tsconfig.json            # strict, target ES2022, NodeNext
 ├── .env.example             # MINIMAX_API_KEY / MINIMAX_API_URL / MINIMAX_MODEL / MAX_TURNS
 └── README.md                # 跑起来步骤 + 冒烟测试清单
 ```
 
-无构建步骤:直接 `node --import tsx agent-loop.ts`(用 `tsx` 跑 TS,避免编译步骤)。`tsx` 作为 devDep。
+无构建步骤:用 `tsx` 直接跑 TS,避免编译。`tsx` 作为 devDep。
+
+`package.json` 的关键片段:
+
+```json
+{
+  "name": "agent-loop-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx agent-loop.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.4.0"
+  }
+}
+```
+
+`.env.example`:
+
+```bash
+MINIMAX_API_KEY=sk-...                 # 必填,你的 MiniMax API key
+MINIMAX_API_URL=<your-endpoint-url>    # 必填,见 MiniMax M3 API 文档
+MINIMAX_MODEL=MiniMax-M3
+MAX_TURNS=20
+```
 
 ---
 
-## 11. Open Items(实施时确认)
+## 11. Getting Started —— 安装 / 运行 / 使用
+
+### 11.1 安装与启动
+
+```bash
+# 1. 进入目录
+cd ai/agent-loop
+
+# 2. 安装 devDeps(只有 tsx / typescript / @types/node,几十 KB)
+pnpm install   # 或 npm install / yarn
+
+# 3. 配置环境变量
+cp .env.example .env
+# 编辑 .env,填入 MINIMAX_API_KEY(其他可用默认值)
+
+# 4. 启动 REPL
+pnpm dev       # = tsx agent-loop.ts
+```
+
+### 11.2 REPL 使用
+
+```
+you> 列出当前目录所有 ts 文件
+
+─── [TURN 1] ─────────────────────────────────
+[THINK]   ...
+[ACT]     running: ls *.ts
+[OBSERVE] ...
+
+─── [TURN 2] ─────────────────────────────────
+[THINK]   ...
+[ACT]     finish → 返回最终答案
+
+最终答案: 当前目录有 1 个 ts 文件:agent-loop.ts
+
+you>
+```
+
+- **输入**:直接打字,回车提交
+- **退出**:`Ctrl+C`(Windows 也可用 `Ctrl+D` 触发 EOF)
+- **空行**:忽略
+- **多轮**:不退出可连续给任务。**每次输入是独立的 loop 调用** —— messages 数组每次新建,不同任务之间不共享上下文(学习者角度:每次都能完整看到 think→act→observe 从空 messages 开始的全过程)
+- **没有内置 `/` 命令** —— 保持最简单
+
+### 11.3 Bash 工具是怎么"注册"到 agent 的?
+
+REACT 文本范式**没有 `tools.register()` 这样的 API**。"注册"通过 **3 处约定**完成,加新工具时也要同时改这 3 处:
+
+| # | 位置 | 改动示例(加 `Read` 工具) |
+|---|------|---------------------------|
+| 1 | **System prompt**(§4.1)告诉模型有哪些 Action 可选 | `Action: <bash\|finish\|read>` |
+| 2 | **`ParsedAction` 类型 + parser**(§4.2-4.3)识别新字符串 | 加 `{ kind: 'read'; payload: string }` 分支 |
+| 3 | **`act()` 实现**(§6)对新 kind 做处理 | `if (action.kind === 'read') return formatRead(await readFile(action.payload));` |
+
+**为什么这是 REACT 范式的代价**:没有框架帮你校验一致性 —— 改 prompt 但忘了改 parser,模型选 `read` 就会走到 fallback。但反过来,这种"裸露"的代价就是**学习价值**:你能直接看到"工具"这个抽象在代码里的 3 处对应物。
+
+### 11.4 第一次跑起来的预期
+
+如果一切配置正确,你应该看到:
+- 启动时打印一行 banner(`agent-loop REPL — type a task, Ctrl+C to exit`)
+- 提示符 `you> `
+- 输入任务后,看到至少一轮 `[THINK] → [ACT] → [OBSERVE]` 块
+- 看到 `最终答案: ...` 行
+
+如果只看到 `you>` 后没动静:检查 `MINIMAX_API_KEY` 是否填、endpoint 是否对。
+
+---
+
+## 12. Open Items(实施时确认)
 
 1. **MiniMax M3 API 精确请求/响应字段** —— 见 §5 的 `⚠️` 标记,用户按实际文档替换两处即可
 2. **`MAX_TURNS` 默认值** —— 默认 20,用户可调
@@ -299,7 +394,7 @@ agent-loop/
 
 ---
 
-## 12. 学习产出(读这份代码后应该理解的)
+## 13. 学习产出(读这份代码后应该理解的)
 
 1. agent 的全部状态就是 `messages: Message[]` 这个数组
 2. 每次 loop 迭代 = 一次模型调用 + 一次工具执行
@@ -309,7 +404,7 @@ agent-loop/
 
 ---
 
-## 13. 已确认的关键决策(与用户对齐过)
+## 14. 已确认的关键决策(与用户对齐过)
 
 | 维度 | 决策 |
 |------|------|
