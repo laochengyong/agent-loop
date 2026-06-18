@@ -202,6 +202,66 @@ answer = await agentLoop(task)        ← loop 内部打印所有 [THINK]/[ACT]/
 - `agentLoop` 的**返回值** = 最终答案(由 driver 打印)
 - `agentLoop` 内部不打印 `最终答案:`,也不打印 `you>`
 
+### 3.5 关键方法:Driver `runRepl()` —— `npm start` 的入口
+
+整个程序的入口是 `runRepl()`。`npm start` → `tsx agent-loop.ts` → 文件最底部的 `runRepl()` 调用。
+
+```typescript
+// ============================================================
+//  DRIVER  REPL 入口 —— `npm start` 实际启动的就是这个函数
+// ============================================================
+async function runRepl() {
+  console.log('agent-loop REPL — type a task, Ctrl+C to exit');
+
+  const rl = readline.createInterface({
+    input:  process.stdin,
+    output: process.stdout,
+  });
+
+  const askAndRun = () => {
+    rl.question('you> ', async (raw) => {
+      const task = raw.trim();
+
+      if (task) {                                          // 空行直接回到 you>
+        try {
+          const answer = await agentLoop(task);            // ← 唯一调 loop 的地方
+          console.log(`\n最终答案: ${answer}\n`);           // ← driver 打的
+        } catch (err: any) {
+          console.error(`[driver] error: ${err.message ?? err}`);
+        }
+      }
+
+      askAndRun();                                         // 永远循环
+    });
+  };
+
+  askAndRun();
+}
+
+runRepl().catch((err) => {                                  // 文件最底部,程序真正入口
+  console.error(err);
+  process.exit(1);
+});
+```
+
+**`runRepl` 的 4 件事** —— 不多不少:
+
+1. 打印 banner
+2. 打印 `you> `
+3. 读一行 → 调 `agentLoop(task)` → 打印 `最终答案: <answer>`
+4. 回到第 2 步
+
+**`runRepl` 不知道的事** —— 这是它"薄"的体现:
+
+- 不知道 LLM / MiniMax / HTTP(只调 `agentLoop`)
+- 不知道 Bash / tools(loop 自己处理)
+- 不知道 messages 数组(loop 内部状态)
+- 不知道 turn / think / act / observe(loop 内部步骤)
+
+**Ctrl+C 退出**:readline 默认行为,触发 `process.exit`。
+
+**空行处理**:`trim() === ''` → 不调 `agentLoop`,直接重新打印 `you>`,避免发空请求浪费 token。
+
 ---
 
 ## 4. REACT 提示与解析
