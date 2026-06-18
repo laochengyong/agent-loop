@@ -131,6 +131,77 @@ const subAnswer = await agentLoop("查找最近的 PR");
 
 (本项目只有 `agent-loop.ts` 一个文件,所以 driver 的 readline 循环和 loop 在同一文件内,但用注释 `// ========== DRIVER ==========` 隔开,方便阅读时一眼看出边界。)
 
+### 3.4 REPL 状态机与输出归属(谁打哪一行)
+
+**这是用户最容易混的地方:** REPL 输出里的每一行,要么是 **driver 打的**,要么是 **loop 打的**。下表把每个输出标清楚:
+
+| 输出 | 谁打的 | 何时 |
+|------|--------|------|
+| `agent-loop REPL — type a task, Ctrl+C to exit` | **driver** | 启动时一次 |
+| `you> ` | **driver** | 等待输入时 |
+| `─── [TURN N] ──` | **loop** | 每个 turn 开始 |
+| `[THINK] msgLen ...` | **loop** | THINK 阶段 |
+| `[ACT] running: <cmd>` | **loop** | ACT 阶段(非 finish) |
+| `[ACT] finish → 返回最终答案` | **loop** | ACT 阶段(finish) |
+| `[OBSERVE] msgLen ...` | **loop** | OBSERVE 阶段 |
+| `最终答案: <text>` | **driver**(打印 loop 的返回值) | loop 返回后 |
+| 空行 | **driver** | loop 返回后 |
+
+**driver 状态机:**
+
+```
+START
+  ↓
+打印 banner
+  ↓
+打印 "you> "
+  ↓
+读一行 → task
+  ↓
+[task 非空?]── no → 回到 "you> "
+  ↓ yes
+answer = await agentLoop(task)        ← loop 内部打印所有 [THINK]/[ACT]/[OBSERVE]
+  ↓
+打印 "最终答案: " + answer
+  ↓
+回到 "you> "
+```
+
+**带归属标注的完整 REPL 会话示例:**
+
+```
+[driver] agent-loop REPL — type a task, Ctrl+C to exit
+[driver] you> 列出当前目录所有 ts 文件
+[loop]   ─── [TURN 1] ─────────────────────────────────
+[loop]   [THINK]   msgLen 2 → 3
+[loop]     reply:
+[loop]       Thought: 用户想知道当前目录的 .ts 文件
+[loop]       Action:   bash
+[loop]       Action Input: ls *.ts
+[loop]     parsed: action=bash  cmd="ls *.ts"
+[loop]   [ACT]     running: ls *.ts
+[loop]   [OBSERVE] msgLen 3 → 4
+[loop]     stdout: "agent-loop.ts\n"
+[loop]     stderr: ""
+[loop]     exit:   0
+[loop]   ─── [TURN 2] ─────────────────────────────────
+[loop]   [THINK]   msgLen 4 → 5
+[loop]     reply:
+[loop]       Thought: 找到了 agent-loop.ts,可以回答了
+[loop]       Action:   finish
+[loop]       Action Input: 当前目录有 1 个 ts 文件:agent-loop.ts
+[loop]     parsed: action=finish
+[loop]   [ACT]     finish → 返回最终答案
+[driver] 最终答案: 当前目录有 1 个 ts 文件:agent-loop.ts
+[driver] you>
+```
+
+**一句话总结边界:**
+- driver 负责"对话"(`you> ` / banner / `最终答案:`)
+- loop 负责"思考"(所有 `[THINK]/[ACT]/[OBSERVE]` 块)
+- `agentLoop` 的**返回值** = 最终答案(由 driver 打印)
+- `agentLoop` 内部不打印 `最终答案:`,也不打印 `you>`
+
 ---
 
 ## 4. REACT 提示与解析
