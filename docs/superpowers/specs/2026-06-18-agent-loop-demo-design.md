@@ -448,9 +448,13 @@ REACT 文本范式**没有 `tools.register()` 这样的 API**。"注册"通过 *
 
 ---
 
-## 12. Open Items(实施时确认)
+## 12. Open Items
 
-1. **MiniMax M3 API 精确请求/响应字段** —— 见 §5 的 `⚠️` 标记,用户按实际文档替换两处即可
+1. ~~**MiniMax M3 API 精确请求/响应字段**~~ —— **已解决**(E2E 测试时通过 curl 探测确认)
+   - Endpoint: `https://api.minimaxi.com/v1/responses`
+   - 请求字段: `input`(数组,不是 OpenAI 经典的 `messages`)
+   - 响应文本: `output_text`(短路径)或 `output[0].content[0].text`(完整路径)
+   - 见 `agent-loop.ts` 当前实现
 2. **`MAX_TURNS` 默认值** —— 默认 20,用户可调
 3. **是否要 `--task <text>` 非交互模式** —— 当前设计**不做**,坚持最简单 REPL
 
