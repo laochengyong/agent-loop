@@ -88,8 +88,36 @@ export function formatObservation(r: { stdout: string; stderr: string; exitCode:
 // ============== LLM ============================
 
 async function callLLM(messages: Message[]): Promise<string> {
-  // STUB — replaced in Task 5
-  throw new Error('callLLM not implemented — fill in MiniMax endpoint in Task 5');
+  const url    = required('MINIMAX_API_URL');
+  const apiKey = required('MINIMAX_API_KEY');
+  const model  = process.env.MINIMAX_MODEL ?? 'MiniMax-M3';
+
+  // TODO: 填入 MiniMax M3 实际请求字段(可能与下面不同)
+  // 当前使用 OpenAI 风格的 schema 作为占位;按 MiniMax 文档调整。
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type':  'application/json',
+    },
+    body: JSON.stringify({ model, messages, max_tokens: 2048, temperature: 0.2 }),
+  });
+  if (!resp.ok) throw new Error(`LLM HTTP ${resp.status}: ${await resp.text()}`);
+
+  const json: any = await resp.json();
+  // TODO: 按 MiniMax M3 实际响应字段调整。下面的链按"最常见的几种命名"依次尝试。
+  return (
+    json?.choices?.[0]?.message?.content ??
+    json?.reply ??
+    json?.content ??
+    (() => { throw new Error('未识别的响应结构: ' + JSON.stringify(json).slice(0, 200)); })()
+  );
+}
+
+function required(name: string): string {
+  const v = process.env[name];
+  if (!v) throw new Error(`missing env var: ${name}`);
+  return v;
 }
 
 // ============== THINK / ACT / OBSERVE ==========
