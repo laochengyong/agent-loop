@@ -123,17 +123,18 @@ function required(name: string): string {
 // ============== THINK / ACT / OBSERVE ==========
 
 async function think(messages: Message[]): Promise<{ reply: string; action: ParsedAction }> {
-  // STUB — replaced in Task 6
-  throw new Error('think not implemented');
+  const reply = await callLLM(messages);
+  const action = parseReply(reply);
+  return { reply, action };
 }
 
 async function act(action: ParsedAction): Promise<string> {
-  // STUB — replaced in Task 6
-  throw new Error('act not implemented');
+  if (action.kind === 'finish') return action.payload;
+  const result = await execBash(action.payload);
+  return formatObservation(result);
 }
 
 function observe(messages: Message[], observation: string): void {
-  // STUB — replaced in Task 6
   messages.push({ role: 'user', content: observation });
 }
 
