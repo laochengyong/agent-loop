@@ -1,0 +1,109 @@
+// ============================================================
+//  Agent Loop Demo — minimal REACT loop with Bash tool
+//  See docs/superpowers/specs/2026-06-18-agent-loop-demo-design.md
+// ============================================================
+
+import { exec } from 'node:child_process';
+import { promisify } from 'node:util';
+import * as readline from 'node:readline';
+
+const execAsync = promisify(exec);
+
+// ============== TYPES & CONSTANTS ==============
+
+type Role = 'system' | 'user' | 'assistant';
+
+interface Message {
+  role: Role;
+  content: string;
+}
+
+type ParsedAction =
+  | { kind: 'bash';   payload: string }
+  | { kind: 'finish'; payload: string };
+
+const REACT_SYSTEM_PROMPT = `你是一个 agent。用以下循环解决用户的问题:
+1. Thought: 思考下一步该做什么
+2. Action: 选择动作 —— 只能是 \`bash\` 或 \`finish\`
+3. Action Input: bash 命令 / 最终答案
+
+严格按格式输出(每行一个字段):
+Thought: <reasoning>
+Action: <bash|finish>
+Action Input: <command | final answer>
+
+每次执行 bash 后,你会收到一条 Observation:
+Observation: stdout=<...> stderr=<...> exitCode=<N>
+
+继续直到可以 finish。`;
+
+const MAX_TURNS = Number(process.env.MAX_TURNS ?? '20');
+
+// ============== PARSER =========================
+
+function parseReply(reply: string): ParsedAction {
+  // STUB — replaced in Task 3
+  return { kind: 'finish', payload: reply };
+}
+
+// ============== BASH ===========================
+
+async function execBash(cmd: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  // STUB — replaced in Task 4
+  return { stdout: '', stderr: 'execBash not implemented', exitCode: 1 };
+}
+
+function formatObservation(r: { stdout: string; stderr: string; exitCode: number }): string {
+  return `Observation: stdout=${JSON.stringify(r.stdout)} stderr=${JSON.stringify(r.stderr)} exitCode=${r.exitCode}`;
+}
+
+// ============== LLM ============================
+
+async function callLLM(messages: Message[]): Promise<string> {
+  // STUB — replaced in Task 5
+  throw new Error('callLLM not implemented — fill in MiniMax endpoint in Task 5');
+}
+
+// ============== THINK / ACT / OBSERVE ==========
+
+async function think(messages: Message[]): Promise<{ reply: string; action: ParsedAction }> {
+  // STUB — replaced in Task 6
+  throw new Error('think not implemented');
+}
+
+async function act(action: ParsedAction): Promise<string> {
+  // STUB — replaced in Task 6
+  throw new Error('act not implemented');
+}
+
+function observe(messages: Message[], observation: string): void {
+  // STUB — replaced in Task 6
+  messages.push({ role: 'user', content: observation });
+}
+
+// ============== AGENT LOOP =====================
+
+async function agentLoop(task: string): Promise<string> {
+  // STUB — replaced in Task 7
+  throw new Error('agentLoop not implemented');
+}
+
+// ============== LOGGING ========================
+
+function logBlock(phase: 'THINK' | 'OBSERVE', data: object): void {
+  const banner = `[${phase}]`.padEnd(10);
+  const body = JSON.stringify(data, null, 2).split('\n').join('\n  ');
+  console.log(banner + body);
+}
+
+// ============== DRIVER =========================
+
+async function runRepl(): Promise<void> {
+  // STUB — replaced in Task 8
+  console.log('runRepl not implemented');
+}
+
+runRepl().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
