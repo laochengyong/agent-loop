@@ -99,6 +99,38 @@ async function agentLoop(task: string): Promise<string> {
 }
 ```
 
+### 3.3 调用边界(Caller Boundary)—— 谁来调 `agentLoop`?
+
+`agentLoop(task: string): Promise<string>` 是一个**纯函数**:
+- **输入**:任务字符串
+- **输出**:最终答案字符串(或者 throw)
+- **不知道**:REPL、不知道 stdin/stdout、不关心谁在调它
+
+REPL 只是 `agentLoop` 的一个**驱动(driver)**——不是唯一的、也不是特殊的。任何 TypeScript 代码都可以调它:
+
+```typescript
+// 从 REPL 调用(本项目实际场景)
+const answer = await agentLoop("列出所有 ts 文件");
+
+// 从测试调用
+const answer = await agentLoop("echo hello");
+assert(answer.includes("hello"));
+
+// 从另一个 agent 调用(嵌套场景)
+const subAnswer = await agentLoop("查找最近的 PR");
+```
+
+**"loop 是纯函数、driver 是薄壳"是 agent loop 可复用的关键** —— REPL 只是入口,不是 loop 的一部分。loop 本身不打印 REPL 提示符、不读 readline。loop 内部打印的步骤日志(给学习者看)不属于 "driver 职责",而是 "loop 可观测性",所以保留在 loop 里。
+
+为明确这条边界,代码层面的划分是:
+
+| 职责 | 在哪里 |
+|------|--------|
+| `agentLoop` / `think` / `act` / `observe` / `callLLM` / `execBash` | loop 逻辑 |
+| `repl.ts`(假设拆分)里的 readline 循环 + banner + 提示符 | driver |
+
+(本项目只有 `agent-loop.ts` 一个文件,所以 driver 的 readline 循环和 loop 在同一文件内,但用注释 `// ========== DRIVER ==========` 隔开,方便阅读时一眼看出边界。)
+
 ---
 
 ## 4. REACT 提示与解析
